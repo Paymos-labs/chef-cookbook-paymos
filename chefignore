@@ -1,0 +1,25 @@
+# Exclude development, test, VCS, and CI files from Chef Supermarket uploads
+.git
+.git/**
+.github
+.github/**
+.gitignore
+.rspec
+.rubocop.yml
+.rubocop_todo.yml
+Gemfile
+Gemfile.lock
+Rakefile
+test
+test/**
+spec
+spec/**
+coverage
+coverage/**
+tmp
+tmp/**
+*.gem
+*.tgz
+*.tar.gz
+.DS_Store
+Thumbs.db

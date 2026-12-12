@@ -1,0 +1,134 @@
+<%
+  location = PaymosCookbook::Helpers.validate_nginx_location!(@nginx_location)
+  upstream_scheme = PaymosCookbook::Helpers.validate_upstream_scheme!(@upstream_scheme)
+  upstream_url = PaymosCookbook::Helpers.format_nginx_upstream(upstream_scheme, @bind_address, @listen_port)
+  max_body_size = PaymosCookbook::Helpers.format_nginx_size(@max_body_bytes)
+  connect_timeout = PaymosCookbook::Helpers.validate_nginx_timeout!(@connect_timeout, name: "nginx_connect_timeout")
+  send_timeout = PaymosCookbook::Helpers.validate_nginx_timeout!(@send_timeout, name: "nginx_send_timeout")
+  read_timeout = PaymosCookbook::Helpers.validate_nginx_timeout!(@read_timeout, name: "nginx_read_timeout")
+  if @server_block
+    server_name = PaymosCookbook::Helpers.validate_nginx_server_name!(@server_name)
+    ssl_cert = PaymosCookbook::Helpers.validate_path!(@ssl_certificate, name: "nginx_ssl_certificate")
+    ssl_key = PaymosCookbook::Helpers.validate_path!(@ssl_certificate_key, name: "nginx_ssl_certificate_key")
+  end
+  proxy_ssl_ca = nil
+  if upstream_scheme == "https"
+    if @proxy_ssl_trusted_certificate.nil? || @proxy_ssl_trusted_certificate.to_s.empty?
+      raise PaymosCookbook::ConfigError,
+            "nginx_proxy_ssl_trusted_certificate is required when upstream_scheme is https (NGINX proxy_ssl_verify on requires an explicit CA PEM bundle such as /etc/ssl/certs/ca-certificates.crt or /etc/pki/tls/cert.pem)"
+    end
+    proxy_ssl_ca = PaymosCookbook::Helpers.validate_path!(@proxy_ssl_trusted_certificate, name: "nginx_proxy_ssl_trusted_certificate")
+  elsif @proxy_ssl_trusted_certificate && !@proxy_ssl_trusted_certificate.empty?
+    proxy_ssl_ca = PaymosCookbook::Helpers.validate_path!(@proxy_ssl_trusted_certificate, name: "nginx_proxy_ssl_trusted_certificate")
+  end
+  proxy_ssl_sni = if @proxy_ssl_name && !@proxy_ssl_name.empty?
+                    PaymosCookbook::Helpers.validate_nginx_server_name!(@proxy_ssl_name, name: "nginx_proxy_ssl_name")
+                  end
+-%>
+# Managed by Chef (paymos cookbook). Do not edit manually.
+# Hardened Paymos webhook ingestion proxy (preserves exact raw request bytes for X-Webhook-Signature verification).
+<% if @server_block -%>
+server {
+    listen 443 ssl;
+    listen [::]:443 ssl;
+    server_name <%= server_name %>;
+
+    ssl_certificate <%= ssl_cert %>;
+    ssl_certificate_key <%= ssl_key %>;
+    ssl_protocols TLSv1.2 TLSv1.3;
+    ssl_prefer_server_ciphers off;
+    ssl_session_tickets off;
+
+    server_tokens off;
+    add_header Strict-Transport-Security "max-age=63072000; includeSubDomains" always;
+
+    location = <%= location %> {
+        limit_except POST {
+            deny all;
+        }
+
+        client_max_body_size <%= max_body_size %>;
+        proxy_request_buffering on;
+        proxy_http_version 1.1;
+        proxy_set_header Connection "";
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_pass_request_headers on;
+        proxy_redirect off;
+
+        proxy_connect_timeout <%= connect_timeout %>s;
+        proxy_send_timeout <%= send_timeout %>s;
+        proxy_read_timeout <%= read_timeout %>s;
+<% if upstream_scheme == "https" -%>
+
+        proxy_ssl_verify on;
+        proxy_ssl_verify_depth 2;
+        proxy_ssl_protocols TLSv1.2 TLSv1.3;
+        proxy_ssl_server_name on;
+<% if proxy_ssl_ca -%>
+        proxy_ssl_trusted_certificate <%= proxy_ssl_ca %>;
+<% end -%>
+<% if proxy_ssl_sni -%>
+        proxy_ssl_name <%= proxy_ssl_sni %>;
+<% end -%>
+<% end -%>
+
+        add_header Strict-Transport-Security "max-age=63072000; includeSubDomains" always;
+        add_header X-Content-Type-Options "nosniff" always;
+        add_header Cache-Control "no-store" always;
+        add_header Referrer-Policy "no-referrer" always;
+        add_header X-Frame-Options "DENY" always;
+
+        proxy_pass <%= upstream_url %>;
+    }
+}
+<% else -%>
+# Include inside an HTTPS server block (for example: include /etc/nginx/snippets/paymos-webhook.conf;)
+# configured with:
+#   ssl_protocols TLSv1.2 TLSv1.3;
+#   ssl_prefer_server_ciphers off;
+#   ssl_session_tickets off;
+location = <%= location %> {
+    limit_except POST {
+        deny all;
+    }
+
+    client_max_body_size <%= max_body_size %>;
+    proxy_request_buffering on;
+    proxy_http_version 1.1;
+    proxy_set_header Connection "";
+    proxy_set_header Host $host;
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_pass_request_headers on;
+    proxy_redirect off;
+
+    proxy_connect_timeout <%= connect_timeout %>s;
+    proxy_send_timeout <%= send_timeout %>s;
+    proxy_read_timeout <%= read_timeout %>s;
+<% if upstream_scheme == "https" -%>
+
+    proxy_ssl_verify on;
+    proxy_ssl_verify_depth 2;
+    proxy_ssl_protocols TLSv1.2 TLSv1.3;
+    proxy_ssl_server_name on;
+<% if proxy_ssl_ca -%>
+    proxy_ssl_trusted_certificate <%= proxy_ssl_ca %>;
+<% end -%>
+<% if proxy_ssl_sni -%>
+    proxy_ssl_name <%= proxy_ssl_sni %>;
+<% end -%>
+<% end -%>
+
+    add_header Strict-Transport-Security "max-age=63072000; includeSubDomains" always;
+    add_header X-Content-Type-Options "nosniff" always;
+    add_header Cache-Control "no-store" always;
+    add_header Referrer-Policy "no-referrer" always;
+    add_header X-Frame-Options "DENY" always;
+
+    proxy_pass <%= upstream_url %>;
+}
+<% end -%>

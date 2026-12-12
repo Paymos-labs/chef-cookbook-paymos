@@ -1,0 +1,12 @@
+<%
+  validated_secrets = PaymosCookbook::Helpers.validate_webhook_secrets!(nil, @webhook_secrets, require_at_least_one: true)
+  payload = {
+    "webhook_secret" => validated_secrets.first,
+    "webhook_secrets" => validated_secrets,
+    "tolerance_seconds" => PaymosCookbook::Helpers.validate_tolerance_seconds!(@tolerance_seconds),
+    "max_body_bytes" => PaymosCookbook::Helpers.validate_max_body_bytes!(@max_body_bytes),
+    "bind_address" => PaymosCookbook::Helpers.validate_bind_address!(@bind_address),
+    "listen_port" => PaymosCookbook::Helpers.validate_port!(@listen_port)
+  }
+-%>
+<%= JSON.pretty_generate(payload) %>

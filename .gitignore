@@ -1,0 +1,8 @@
+Gemfile.lock
+coverage/
+tmp/
+*.gem
+*.tgz
+*.tar.gz
+.DS_Store
+Thumbs.db

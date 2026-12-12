@@ -1,0 +1,46 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        ruby: ["3.2", "3.3", "3.4"]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6
+        with:
+          persist-credentials: false
+      - uses: ruby/setup-ruby@d45b1a4e94b71acab930e56e79c6aa188764e7f9 # v1.316.0
+        with:
+          ruby-version: ${{ matrix.ruby }}
+          bundler-cache: true
+      - name: Ruby syntax and warning checks
+        run: bundle exec rake syntax
+      - name: Run unit and conformance test suite
+        run: bundle exec rake test
+      - name: Verify Supermarket packaging hygiene
+        run: |
+          ruby -e '
+            chefignore = File.readlines("chefignore", chomp: true).reject { |l| l.empty? || l.start_with?("#") }
+            %w[test .github .git Gemfile Gemfile.lock Rakefile].each do |entry|
+              abort("chefignore missing #{entry}") unless chefignore.include?(entry)
+            end
+            metadata = File.read("metadata.rb")
+            %w[name maintainer maintainer_email license description version chef_version source_url issues_url].each do |field|
+              abort("metadata.rb missing #{field}") unless metadata.match?(/^\s*#{field}\s+/)
+            end
+            puts "Supermarket metadata.rb and chefignore hygiene OK"
+          '
